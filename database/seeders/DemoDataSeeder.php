@@ -9,6 +9,7 @@ use App\Models\Cliente;
 use App\Models\Conductor;
 use App\Models\Cuenta;
 use App\Models\Marca;
+use App\Models\Pago;
 use App\Models\Tarifa;
 use App\Models\Vehiculo;
 use App\Models\Viaje;
@@ -18,6 +19,16 @@ class DemoDataSeeder extends Seeder
 {
     public function run(): void
     {
+        // Seguridad (SEC-17, 2026-11-21): las cuentas demo usan la contraseña
+        // conocida de CuentaFactory ("password"), incluidos 8 conductores en
+        // servicio. Un `db:seed --force` en producción las habría creado.
+        // Misma guarda que PrepararCargaCommand.
+        if (app()->environment('production')) {
+            $this->command?->warn('DemoDataSeeder: no se cargan datos demo en producción (contraseñas conocidas).');
+
+            return;
+        }
+
         $marcas = Marca::all();
 
         if ($marcas->isEmpty()) {
@@ -67,7 +78,7 @@ class DemoDataSeeder extends Seeder
             Viaje::factory()
                 ->recycle($clientes)
                 ->finalizado()
-                ->has(\App\Models\Pago::factory(), 'pago')
+                ->has(Pago::factory(), 'pago')
                 ->create([
                     'tarifa_id' => $tarifa?->id,
                     'conductor_id' => $conductor->persona_id,

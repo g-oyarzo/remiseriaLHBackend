@@ -10,6 +10,7 @@ use App\Enums\MetodoCotizacion;
 use App\Enums\MetodoPago;
 use App\Enums\TipoViaje;
 use App\Events\ViajeCambioEstado;
+use App\Events\ViajeCreado;
 use Database\Factories\ViajeFactory;
 use DateTimeInterface;
 use Illuminate\Database\Eloquent\Builder;
@@ -33,6 +34,16 @@ class Viaje extends Model
      */
     protected static function booted(): void
     {
+        // BACK-008 (2026-12-01): aviso de viaje nuevo al panel de despacho.
+        static::created(function (self $viaje): void {
+            event(new ViajeCreado(
+                $viaje->id,
+                $viaje->estado instanceof \BackedEnum ? $viaje->estado->value : (string) $viaje->estado,
+                $viaje->tipo instanceof \BackedEnum ? $viaje->tipo->value : (string) $viaje->tipo,
+                $viaje->canal !== null ? (string) $viaje->canal : null,
+            ));
+        });
+
         static::updated(function (self $viaje): void {
             if ($viaje->wasChanged('estado')) {
                 event(new ViajeCambioEstado($viaje->id, $viaje->estado, $viaje->conductor_id));
