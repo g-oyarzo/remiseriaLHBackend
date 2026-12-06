@@ -5,6 +5,8 @@ use App\Http\Controllers\Api\V1\ClienteController;
 use App\Http\Controllers\Api\V1\ComprobanteController;
 use App\Http\Controllers\Api\V1\ConductorController;
 use App\Http\Controllers\Api\V1\CotizacionController;
+use App\Http\Controllers\Api\V1\CuentaPropiaController;
+use App\Http\Controllers\Api\V1\DispositivoController;
 use App\Http\Controllers\Api\V1\MarcaController;
 use App\Http\Controllers\Api\V1\MedioPagoController;
 use App\Http\Controllers\Api\V1\MensajeController;
@@ -12,6 +14,7 @@ use App\Http\Controllers\Api\V1\MercadoPagoWebhookController;
 use App\Http\Controllers\Api\V1\PagoController;
 use App\Http\Controllers\Api\V1\RegistroComprobantesController;
 use App\Http\Controllers\Api\V1\ReporteController;
+use App\Http\Controllers\Api\V1\ResumenConductorController;
 use App\Http\Controllers\Api\V1\SolicitudViajeController;
 use App\Http\Controllers\Api\V1\TarifaController;
 use App\Http\Controllers\Api\V1\UbicacionController;
@@ -35,6 +38,13 @@ Route::middleware('throttle:6,1')->group(function () {
     Route::post('/auth/register', [AuthController::class, 'register']);
 });
 
+// BK-01 / BACK-002 (2026-12-01): recuperación de contraseña con código.
+// Límite por IP en la ruta + límite por email dentro del controlador.
+Route::middleware('throttle:10,60')->group(function () {
+    Route::post('/auth/password/olvide', [CuentaPropiaController::class, 'olvide']);
+    Route::post('/auth/password/restablecer', [CuentaPropiaController::class, 'restablecer']);
+});
+
 // Webhook de Mercado Pago: público, autenticado por la firma x-signature
 // (ver MercadoPagoWebhookController).
 Route::post('/webhooks/mercadopago', MercadoPagoWebhookController::class)->middleware('throttle:webhooks');
@@ -44,6 +54,16 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/auth/logout', [AuthController::class, 'logout']);
     Route::get('/auth/me', [AuthController::class, 'me']);
     Route::post('/auth/refresh-token', [AuthController::class, 'refreshToken']);
+
+    // BK-14 / BACK-003 (2026-12-01): cambio de contraseña y datos propios.
+    Route::put('/auth/password', [CuentaPropiaController::class, 'cambiarPassword']);
+    Route::patch('/auth/me', [CuentaPropiaController::class, 'actualizarDatos']);
+    // Revisión 2026-12-04: baja de la propia cuenta (requisito de Google Play).
+    Route::delete('/auth/me', [CuentaPropiaController::class, 'eliminarCuenta'])->middleware('throttle:6,1');
+
+    // BK-09 / BACK-001 (2026-12-01): tokens de notificaciones push.
+    Route::post('/dispositivos', [DispositivoController::class, 'store'])->middleware('throttle:10,60');
+    Route::delete('/dispositivos', [DispositivoController::class, 'destroy']);
 
     Route::get('/marcas', [MarcaController::class, 'index']);
     Route::get('/tarifas/vigente', [TarifaController::class, 'vigente']);
@@ -89,6 +109,8 @@ Route::middleware(['auth:sanctum', 'role:conductor'])->prefix('conductor')->grou
     Route::match(['post', 'patch'], '/ubicacion', [UbicacionController::class, 'update'])->middleware('throttle:ubicacion');
 
     Route::get('/viajes/pendientes', [ViajeController::class, 'pendientes']);
+    // BK-04 / BACK-006 (2026-12-01): resumen de viajes y cobros propios.
+    Route::get('/resumen', ResumenConductorController::class);
     // POST es el contrato de Hacer.txt; PATCH se conserva por compatibilidad.
     Route::match(['post', 'patch'], '/viajes/{viaje}/aceptar', [ViajeController::class, 'aceptar']);
     Route::match(['post', 'patch'], '/viajes/{viaje}/rechazar', [ViajeController::class, 'rechazar']);
@@ -116,7 +138,9 @@ Route::middleware(['auth:sanctum', 'role:administrador'])->group(function () {
 });
 
 Route::middleware(['auth:sanctum', 'role:administrador'])->prefix('admin')->group(function () {
-    Route::apiResource('/clientes', ClienteController::class)->only(['index', 'show']);
+    // BACK-007 (2026-12-01): alta y edición de clientes (sin cuenta) además
+    // del listado (con ?q=) y el detalle.
+    Route::apiResource('/clientes', ClienteController::class)->only(['index', 'show', 'store', 'update']);
     Route::apiResource('/conductores', ConductorController::class)
         ->only(['index', 'show', 'store', 'update', 'destroy'])
         // apiResource singulariza 'conductores' a '{conductore}'. Se mapea explícitamente
