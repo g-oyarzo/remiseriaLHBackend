@@ -41,7 +41,13 @@ class ViajeCambioEstado implements DifusionEnTiempoReal
      */
     public function broadcastOn(): array
     {
-        return [new PrivateChannel("viaje.{$this->viajeId}")];
+        // BACK-008 (2026-12-01, aditivo): también al panel de despacho, para
+        // que el dashboard se actualice sin sondeo. El payload no tiene datos
+        // personales (ids y estado).
+        return [
+            new PrivateChannel("viaje.{$this->viajeId}"),
+            new PrivateChannel('admin.despacho'),
+        ];
     }
 
     public function broadcastAs(): string
