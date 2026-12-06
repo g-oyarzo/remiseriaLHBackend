@@ -53,7 +53,8 @@ class VehiculoController extends Controller
     {
         $query = Vehiculo::query()->with(['marca']);
 
-        if ($request->has('estado')) {
+        // SEC-20: un arreglo (?estado[]=…) lanzaba TypeError (500); se ignora.
+        if (is_string($request->input('estado'))) {
             $estado = EstadoVehiculo::tryFrom($request->input('estado'));
             if ($estado) {
                 $query->where('estado', $estado);
@@ -90,7 +91,7 @@ class VehiculoController extends Controller
             'modelo' => ['required', 'string', 'max:60'],
             'patente' => ['required', 'string', 'max:10', 'unique:vehiculos,patente'],
             'color' => ['required', 'string', 'max:30'],
-            'anio' => ['required', 'integer', 'min:2000', 'max:' . (date('Y') + 1)],
+            'anio' => ['required', 'integer', 'min:2000', 'max:'.(date('Y') + 1)],
             'estado' => ['nullable', new Enum(EstadoVehiculo::class)],
         ]);
 
@@ -159,9 +160,9 @@ class VehiculoController extends Controller
         $validated = $request->validate([
             'marca_id' => ['sometimes', 'exists:marcas,id'],
             'modelo' => ['sometimes', 'string', 'max:60'],
-            'patente' => ['sometimes', 'string', 'max:10', 'unique:vehiculos,patente,' . $vehiculo->id],
+            'patente' => ['sometimes', 'string', 'max:10', 'unique:vehiculos,patente,'.$vehiculo->id],
             'color' => ['sometimes', 'string', 'max:30'],
-            'anio' => ['sometimes', 'integer', 'min:2000', 'max:' . (date('Y') + 1)],
+            'anio' => ['sometimes', 'integer', 'min:2000', 'max:'.(date('Y') + 1)],
             'estado' => ['sometimes', new Enum(EstadoVehiculo::class)],
         ]);
 

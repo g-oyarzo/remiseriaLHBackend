@@ -20,6 +20,7 @@ use App\Services\Viajes\ClienteTelefonicoService;
 use App\Services\Viajes\CotizacionDesactualizada;
 use App\Services\Viajes\DatosSolicitud;
 use App\Services\Viajes\RegistroViajeService;
+use App\Services\Viajes\ViajeActivoExistente;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use OpenApi\Attributes as OA;
@@ -46,7 +47,7 @@ class SolicitudViajeController extends Controller
                 new OA\Property(property: 'data', ref: ViajeSchema::class),
             ])),
             new OA\Response(response: 403, description: 'La cuenta autenticada no tiene rol "cliente".', content: new OA\JsonContent(ref: ErrorResponse::class)),
-            new OA\Response(response: 409, description: 'No hay tarifa vigente, o monto_confirmado no coincide con la cotización vigente (se devuelve en "cotizacion").', content: new OA\JsonContent(ref: ErrorResponse::class)),
+            new OA\Response(response: 409, description: 'No hay tarifa vigente; monto_confirmado no coincide con la cotización vigente (se devuelve en "cotizacion"); o el pasajero ya tiene un viaje solicitado, aceptado o en curso (se devuelve su id en "viaje_activo_id").', content: new OA\JsonContent(ref: ErrorResponse::class)),
             new OA\Response(response: 422, description: 'Error de validación.', content: new OA\JsonContent(ref: ValidationErrorResponse::class)),
         ],
     )]
@@ -134,6 +135,11 @@ class SolicitudViajeController extends Controller
             return response()->json([
                 'message' => $e->getMessage(),
                 'cotizacion' => $e->cotizacionVigente->toArray(),
+            ], Response::HTTP_CONFLICT);
+        } catch (ViajeActivoExistente $e) {
+            return response()->json([
+                'message' => $e->getMessage(),
+                'viaje_activo_id' => $e->viajeId,
             ], Response::HTTP_CONFLICT);
         }
 

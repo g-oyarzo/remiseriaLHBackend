@@ -11,6 +11,7 @@ use App\Models\Administrador;
 use App\Models\Cliente;
 use App\Models\Conductor;
 use App\Models\Cuenta;
+use App\Models\DispositivoPush;
 use App\Models\Persona;
 use App\OpenApi\Schemas\AuthTokenResponse as AuthTokenResponseSchema;
 use App\OpenApi\Schemas\ErrorResponse;
@@ -24,6 +25,7 @@ use App\OpenApi\Schemas\ValidationErrorResponse;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\RateLimiter;
@@ -87,9 +89,15 @@ class AuthController extends Controller
         // incluso sin que el mensaje de error lo diga explícitamente. Ahora
         // siempre se ejecuta un Hash::check() (contra un hash "señuelo" si
         // la cuenta no existe) para que ambos casos tomen un tiempo similar.
-        $hashParaComparar = $cuenta->password ?? self::hashSeñuelo();
+        //
+        // SEC-18 (2026-11-21): el Hash::check() se evalúa SIEMPRE, antes del
+        // if. Con `! $cuenta || ! Hash::check(...)` el `||` cortocircuitaba y
+        // con un email inexistente nunca se verificaba nada: la paridad de
+        // tiempos dependía de que Hash::make() del señuelo costara lo mismo.
+        $hashParaComparar = $cuenta?->password ?? self::hashSeñuelo();
+        $coincide = Hash::check($validated['password'], $hashParaComparar);
 
-        if (! $cuenta || ! Hash::check($validated['password'], $hashParaComparar)) {
+        if (! $cuenta || ! $coincide) {
             RateLimiter::hit($claveIntentos, max(60, (int) config('remiseria.abuso.login_bloqueo_segundos')));
 
             return response()->json([
@@ -121,12 +129,9 @@ class AuthController extends Controller
             'data' => [
                 'token' => $token->plainTextToken,
                 'token_type' => 'Bearer',
-                'cuenta' => [
-                    'id' => $cuenta->id,
-                    'email' => $cuenta->email,
-                    'rol' => $cuenta->rol->value,
-                    'persona' => $cuenta->persona,
-                ],
+                // BK-08 (2026-12-01, aditivo): mismas claves que antes
+                // (id, email, rol, persona) + el subtipo como en /auth/me.
+                'cuenta' => self::perfil($cuenta),
             ],
         ]);
     }
@@ -139,9 +144,20 @@ class AuthController extends Controller
      */
     private static function hashSeñuelo(): string
     {
-        static $hash = null;
+        // Seguridad (SEC-18, 2026-11-21): antes era una variable `static`,
+        // que en PHP-FPM se reinicia en cada pedido, así que cada login con un
+        // email inexistente pagaba un Hash::make() completo. Ahora el señuelo
+        // se calcula una vez y queda en la caché (string, no objeto), y login()
+        // lo verifica con Hash::check() igual que un hash real: los dos casos
+        // cuestan exactamente un bcrypt. La clave incluye una huella
+        // de la configuración de hashing (algoritmo y costo) para que el
+        // señuelo cueste siempre lo mismo que un hash real.
+        $huella = hash('xxh128', (string) json_encode(config('hashing')));
 
-        return $hash ??= Hash::make(Str::random(32));
+        return Cache::rememberForever(
+            "auth:hash-senuelo:{$huella}",
+            fn (): string => Hash::make(Str::random(32)),
+        );
     }
 
     /**
@@ -270,6 +286,10 @@ class AuthController extends Controller
     {
         $request->user()->currentAccessToken()->delete();
 
+        // BACK-001 (2026-12-01): con la sesión cerrada, el teléfono no debe
+        // seguir recibiendo ofertas ni avisos de esta cuenta.
+        DispositivoPush::query()->where('cuenta_id', $request->user()->id)->delete();
+
         return response()->json([
             'message' => 'Sesión cerrada correctamente.',
         ]);
@@ -293,8 +313,19 @@ class AuthController extends Controller
     )]
     public function me(Request $request): JsonResponse
     {
-        $cuenta = $request->user();
-        $cuenta->load('persona');
+        return response()->json(['data' => self::perfil($request->user())]);
+    }
+
+    /**
+     * Cuenta + persona + subtipo según el rol. Lo usan /auth/me y, desde la
+     * sesión 2 (BK-08, aditivo), las respuestas de login y registro.
+     * BK-13 / BACK-012 (2026-12-01): el vehículo del conductor incluye la marca.
+     *
+     * @return array<string, mixed>
+     */
+    public static function perfil(Cuenta $cuenta): array
+    {
+        $cuenta->loadMissing('persona');
 
         $data = [
             'id' => $cuenta->id,
@@ -303,16 +334,15 @@ class AuthController extends Controller
             'persona' => $cuenta->persona,
         ];
 
-        // Agregar subtipo según rol.
         match ($cuenta->rol) {
             RolPersona::Cliente => $data['cliente'] = Cliente::query()->find($cuenta->persona_id),
             RolPersona::Conductor => $data['conductor'] = Conductor::query()
-                ->with('vehiculo')
+                ->with('vehiculo.marca')
                 ->find($cuenta->persona_id),
             RolPersona::Administrador => $data['administrador'] = Administrador::query()->find($cuenta->persona_id),
         };
 
-        return response()->json(['data' => $data]);
+        return $data;
     }
 
     /**
