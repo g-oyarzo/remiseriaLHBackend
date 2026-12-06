@@ -254,6 +254,9 @@ return [
         'login_intentos_por_cuenta' => (int) env('LOGIN_INTENTOS_POR_CUENTA', 10),
         'login_bloqueo_segundos' => (int) env('LOGIN_BLOQUEO_SEGUNDOS', 900),
         'vincular_tarjetas_por_hora' => (int) env('VINCULAR_TARJETAS_POR_HORA', 5),
+        // BACK-002 (2026-12-01): recuperación de contraseña con código.
+        'restablecer_pedidos_por_hora' => (int) env('RESTABLECER_PEDIDOS_POR_HORA', 3),
+        'restablecer_vigencia_minutos' => (int) env('RESTABLECER_VIGENCIA_MINUTOS', 30),
     ],
 
 ];

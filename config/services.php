@@ -79,6 +79,18 @@ return [
     | La API pública de Open-Meteo es solo para uso no comercial; en
     | producción usar un plan con API key (customer-api.open-meteo.com).
     */
+    // BK-09 / BACK-001 (2026-12-01): notificaciones push. Driver: null (no
+    // envía; por defecto), log (desarrollo) o expo (Expo Push Service).
+    'push' => [
+        'driver' => env('PUSH_DRIVER', 'null'),
+        'expo' => [
+            'url' => env('EXPO_PUSH_URL', 'https://exp.host/--/api/v2/push/send'),
+            // Opcional: solo si se activa "Enhanced Security for Push" en Expo.
+            'access_token' => env('EXPO_ACCESS_TOKEN'),
+            'timeout_segundos' => (float) env('PUSH_TIMEOUT_SEGUNDOS', 5),
+        ],
+    ],
+
     'clima' => [
         'driver' => env('CLIMA_DRIVER', 'ninguno'),
         'timeout_segundos' => (float) env('CLIMA_TIMEOUT_SEGUNDOS', 2),

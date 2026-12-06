@@ -9,24 +9,51 @@ services:
         extra_hosts:
             - 'host.docker.internal:host-gateway'
         ports:
-            - '${APP_PORT:-80}:80'
+            # INT-001 (2026-12-01): 8000 por defecto, igual que APP_URL y las apps.
+            - '${APP_PORT:-8000}:80'
             - '${VITE_PORT:-5173}:${VITE_PORT:-5173}'
-            # Puerto de Laravel Reverb (WebSockets). Requerido para que el
-            # frontend móvil/web pueda conectarse a ws://localhost:8080.
-            - '${REVERB_SERVER_PORT:-8080}:8080'
+            # El puerto 8080 de Reverb ahora lo publica el servicio `reverb`
+            # (BK-17, 2026-11-21).
         environment:
             WWWUSER: '${WWWUSER}'
             LARAVEL_SAIL: 1
             XDEBUG_MODE: '${SAIL_XDEBUG_MODE:-off}'
             XDEBUG_CONFIG: '${SAIL_XDEBUG_CONFIG:-client_host=host.docker.internal}'
             IGNITION_LOCAL_SITES_PATH: '${PWD}'
+            # BK-17: host interno con el que el servidor PUBLICA eventos en
+            # Reverb (config/broadcasting.php, options.host). Se fija por
+            # servicio y no en el .env porque REVERB_HOST también alimenta
+            # VITE_REVERB_HOST (clientes web, que necesitan "localhost").
+            # Igual que compose.prod.yaml (REVERB_HOST=reverb).
+            REVERB_HOST: reverb
+            # BK-17: varios procesos `php -S` en lugar de uno solo. Laravel
+            # respeta PHP_CLI_SERVER_WORKERS con LARAVEL_SAIL=1. Se agrega
+            # --no-reload para que el servidor reciba las variables de este
+            # bloque (en modo "reload" ServeCommand solo pasa una lista fija
+            # y REVERB_HOST volvería a leerse del .env). Consecuencia: tras
+            # editar el .env hay que reiniciar el contenedor, igual que el
+            # worker y el scheduler.
+            PHP_CLI_SERVER_WORKERS: '${PHP_CLI_SERVER_WORKERS:-8}'
+            SUPERVISOR_PHP_COMMAND: '/usr/bin/php -d variables_order=EGPCS /var/www/html/artisan serve --host=0.0.0.0 --port=80 --no-reload'
+            # Segundos entre revalidaciones de OPcache (ver
+            # deploy/docker/sail/99-rlh-desarrollo.ini).
+            PHP_OPCACHE_REVALIDATE_FREQ: '${PHP_OPCACHE_REVALIDATE_FREQ:-60}'
         volumes:
             - '.:/var/www/html'
+            - './deploy/docker/sail/99-rlh-desarrollo.ini:/etc/php/8.5/cli/conf.d/99-rlh-desarrollo.ini:ro'
         networks:
             - sail
+        # Mantiene caliente OPcache y avisa si el servidor dejó de responder.
+        healthcheck:
+            test: ['CMD', 'curl', '-fsS', '-o', '/dev/null', '--max-time', '25', 'http://127.0.0.1/up']
+            interval: 30s
+            timeout: 30s
+            retries: 3
+            start_period: 60s
         depends_on:
             - mysql
             - redis
+            - reverb
     # Corrección de auditoría (HALL-019): antes no había ningún proceso que
     # corriera `php artisan queue:work` de forma continua. Como
     # UbicacionConductorActualizada y NuevoMensajeViaje implementan
@@ -41,6 +68,11 @@ services:
         environment:
             WWWUSER: '${WWWUSER}'
             LARAVEL_SAIL: 1
+            # BK-17: dentro de este contenedor "localhost" es el propio
+            # worker, no Reverb. Todas las difusiones fallaban con
+            # "cURL error 7 ... localhost port 8080".
+            REVERB_HOST: reverb
+            XDEBUG_MODE: '${SAIL_XDEBUG_MODE:-off}'
         volumes:
             - '.:/var/www/html'
         networks:
@@ -48,7 +80,12 @@ services:
         depends_on:
             - mysql
             - redis
+            - reverb
         restart: unless-stopped
+        # Mismo usuario que el servidor web (sail). Antes corría como root
+        # y los PDF de comprobantes quedaban en directorios 0700 de root que
+        # la web no podía leer ("Comprobante faltante o alterado").
+        user: '${WWWUSER:-1337}'
         entrypoint: ['php', '/var/www/html/artisan', 'queue:work', '--tries=3', '--backoff=5']
     # Corrección de auditoría (HALL-006): el scheduler de Laravel
     # (routes/console.php -> viajes:despachar-programados, cada minuto) solo
@@ -61,6 +98,10 @@ services:
         environment:
             WWWUSER: '${WWWUSER}'
             LARAVEL_SAIL: 1
+            # BK-17: los comandos programados también difunden (p. ej.
+            # viajes:supervisar-despacho → admin.despacho).
+            REVERB_HOST: reverb
+            XDEBUG_MODE: '${SAIL_XDEBUG_MODE:-off}'
         volumes:
             - '.:/var/www/html'
         networks:
@@ -68,12 +109,53 @@ services:
         depends_on:
             - mysql
             - redis
+            - reverb
         restart: unless-stopped
+        # Mismo usuario que el servidor web (sail). Antes corría como root
+        # y los PDF de comprobantes quedaban en directorios 0700 de root que
+        # la web no podía leer ("Comprobante faltante o alterado").
+        user: '${WWWUSER:-1337}'
         entrypoint: ['php', '/var/www/html/artisan', 'schedule:work']
+    # BK-17 (2026-11-21): Reverb como servicio propio, igual que en
+    # compose.prod.yaml. Antes se lanzaba a mano dentro de laravel.test
+    # (`exec -d ... reverb:start`), no sobrevivía a un reinicio y el worker
+    # no lo alcanzaba. No volver a lanzarlo a mano: habría dos Reverb.
+    reverb:
+        image: 'sail-8.5/app'
+        extra_hosts:
+            - 'host.docker.internal:host-gateway'
+        ports:
+            # La app móvil se conecta a <PC>:8080 (10.0.2.2:8080 desde el
+            # emulador de Android).
+            - '${REVERB_SERVER_PORT:-8080}:8080'
+        environment:
+            WWWUSER: '${WWWUSER}'
+            LARAVEL_SAIL: 1
+            XDEBUG_MODE: 'off'
+        volumes:
+            - '.:/var/www/html'
+        networks:
+            - sail
+        depends_on:
+            - redis
+        restart: unless-stopped
+        # Mismo usuario que el servidor web (sail). Antes corría como root
+        # y los PDF de comprobantes quedaban en directorios 0700 de root que
+        # la web no podía leer ("Comprobante faltante o alterado").
+        user: '${WWWUSER:-1337}'
+        entrypoint: ['php', '/var/www/html/artisan', 'reverb:start', '--host=0.0.0.0', '--port=8080']
+        healthcheck:
+            test: ['CMD', 'curl', '-fsS', '-o', '/dev/null', 'http://127.0.0.1:8080/up']
+            interval: 15s
+            timeout: 5s
+            retries: 3
+            start_period: 60s
     redis:
         image: 'redis:alpine'
         ports:
-            - '${FORWARD_REDIS_PORT:-6379}:6379'
+            # SEC-19 (2026-11-21): Redis (sin contraseña en desarrollo) solo desde esta PC, no desde la red
+            # local. La app móvil usa únicamente APP_PORT y 8080.
+            - '127.0.0.1:${FORWARD_REDIS_PORT:-6379}:6379'
         volumes:
             - 'sail-redis:/data'
         networks:
@@ -88,7 +170,9 @@ services:
     mysql:
         image: 'mysql:8.4'
         ports:
-            - '${FORWARD_DB_PORT:-3306}:3306'
+            # SEC-19 (2026-11-21): MySQL solo desde esta PC, no desde la red
+            # local. La app móvil usa únicamente APP_PORT y 8080.
+            - '127.0.0.1:${FORWARD_DB_PORT:-3306}:3306'
         environment:
             MYSQL_ROOT_PASSWORD: '${DB_PASSWORD}'
             MYSQL_ROOT_HOST: '%'

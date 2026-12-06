@@ -49,6 +49,9 @@ class Cuenta extends Authenticatable
         static::updated(function (self $cuenta): void {
             if ($cuenta->wasChanged(['password', 'email'])) {
                 $cuenta->tokens()->delete();
+                // BACK-001 (2026-12-01): los dispositivos de push también
+                // dejan de recibir avisos de esta cuenta.
+                DispositivoPush::query()->where('cuenta_id', $cuenta->id)->delete();
             }
         });
     }
