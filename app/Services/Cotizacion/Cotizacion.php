@@ -65,6 +65,9 @@ final readonly class Cotizacion
                 'precio_por_km' => $this->precioPorKm,
             ],
             'zona_tarifaria_id' => $this->zonaTarifariaId,
+            // BK-03 (2026-11-21): ya figuraba en docs/cambios-para-frontend.md
+            // pero no se devolvía. null = contingencia (sin proveedor).
+            'proveedor_mapas' => $this->proveedorMapas,
         ];
     }
 
