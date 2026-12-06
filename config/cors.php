@@ -29,7 +29,9 @@ return [
 
     'allowed_headers' => ['*'],
 
-    'exposed_headers' => [],
+    // BACK-009 (2026-12-01): el panel web necesita leer estas cabeceras
+    // (espera de un 429 y nombre de los archivos descargados).
+    'exposed_headers' => ['Retry-After', 'Content-Disposition'],
 
     'max_age' => 0,
 
