@@ -32,6 +32,13 @@ use OpenApi\Attributes as OA;
             new OA\Property(property: 'precio_por_km', type: 'string', example: '350.00'),
         ]),
         new OA\Property(property: 'zona_tarifaria_id', type: 'integer', nullable: true, example: null),
+        new OA\Property(
+            property: 'proveedor_mapas',
+            description: 'Servicio de mapas que calculó la ruta (ors, google, osrm) o null si se usó la contingencia. Con "ors" corresponde mostrar la atribución de openrouteservice.',
+            type: 'string',
+            nullable: true,
+            example: 'ors',
+        ),
     ],
 )]
 final class CotizacionSchema {}

@@ -54,7 +54,12 @@ class ViajeController extends Controller
         tags: ['Viajes'],
         security: [['bearerAuth' => []]],
         parameters: [
-            new OA\Parameter(name: 'estado', in: 'query', required: false, schema: new OA\Schema(ref: EstadoViaje::class)),
+            new OA\Parameter(name: 'estado', in: 'query', required: false, description: 'Un estado, o varios con estado[]=…', schema: new OA\Schema(ref: EstadoViaje::class)),
+            new OA\Parameter(name: 'fecha_desde', in: 'query', required: false, description: 'Solo administradores. Y-m-d sobre fecha_viaje.', schema: new OA\Schema(type: 'string', format: 'date')),
+            new OA\Parameter(name: 'fecha_hasta', in: 'query', required: false, description: 'Solo administradores. Y-m-d sobre fecha_viaje.', schema: new OA\Schema(type: 'string', format: 'date')),
+            new OA\Parameter(name: 'cliente_id', in: 'query', required: false, description: 'Solo administradores.', schema: new OA\Schema(type: 'integer')),
+            new OA\Parameter(name: 'conductor_id', in: 'query', required: false, description: 'Solo administradores.', schema: new OA\Schema(type: 'integer')),
+            new OA\Parameter(name: 'canal', in: 'query', required: false, description: 'Solo administradores: app o telefono.', schema: new OA\Schema(type: 'string', enum: ['app', 'telefono'])),
             new OA\Parameter(name: 'tipo', in: 'query', required: false, schema: new OA\Schema(ref: TipoViaje::class)),
             new OA\Parameter(name: 'per_page', in: 'query', required: false, description: 'Entre 1 y 100.', schema: new OA\Schema(type: 'integer', default: 15, minimum: 1, maximum: 100)),
         ],
@@ -77,7 +82,8 @@ class ViajeController extends Controller
     public function index(Request $request): JsonResponse
     {
         $cuenta = $request->user();
-        $query = Viaje::query()->with(['cliente.persona', 'conductor.persona', 'vehiculo', 'tarifa', 'pago']);
+        // BK-13: vehiculo.marca precargada para no hacer una consulta por viaje.
+        $query = Viaje::query()->with(['cliente.persona', 'conductor.persona', 'vehiculo.marca', 'tarifa', 'pago']);
 
         match ($cuenta->rol) {
             RolPersona::Administrador => null, // ve todos
@@ -85,17 +91,59 @@ class ViajeController extends Controller
             RolPersona::Conductor => $query->where('conductor_id', $cuenta->persona_id),
         };
 
-        if ($request->has('estado')) {
-            $estado = EstadoViaje::tryFrom($request->input('estado'));
-            if ($estado) {
-                $query->where('estado', $estado);
-            }
+        // SEC-20 (2026-11-21): ?estado[]=… llegaba como arreglo y tryFrom()
+        // lanzaba TypeError (500). Un valor que no es texto se ignora, igual
+        // que un estado desconocido.
+        //
+        // BK-07 / BACK-004 (2026-12-01, aditivo): `estado` acepta un valor o un
+        // arreglo (`estado[]=aceptado&estado[]=en_curso`). Los valores que no
+        // son texto o no son estados válidos se ignoran, como antes.
+        $estadosPedidos = $request->input('estado');
+        $estados = collect(is_array($estadosPedidos) ? $estadosPedidos : [$estadosPedidos])
+            ->filter(fn ($valor): bool => is_string($valor))
+            ->map(fn (string $valor): ?EstadoViaje => EstadoViaje::tryFrom($valor))
+            ->filter()
+            ->unique()
+            ->values();
+
+        if ($estados->count() === 1) {
+            $query->where('estado', $estados->first());
+        } elseif ($estados->count() > 1) {
+            $query->whereIn('estado', $estados->all());
         }
 
-        if ($request->has('tipo')) {
+        if (is_string($request->input('tipo'))) {
             $tipo = TipoViaje::tryFrom($request->input('tipo'));
             if ($tipo) {
                 $query->where('tipo', $tipo);
+            }
+        }
+
+        // BACK-004: filtros solo para administradores (un cliente o conductor
+        // ya está limitado a sus propios viajes; para ellos se ignoran).
+        if ($cuenta->rol === RolPersona::Administrador) {
+            $filtros = $request->validate([
+                'fecha_desde' => ['nullable', 'date_format:Y-m-d'],
+                'fecha_hasta' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:fecha_desde'],
+                'cliente_id' => ['nullable', 'integer', 'min:1'],
+                'conductor_id' => ['nullable', 'integer', 'min:1'],
+                'canal' => ['nullable', 'string', 'in:app,telefono'],
+            ]);
+
+            if (! empty($filtros['fecha_desde'])) {
+                $query->where('fecha_viaje', '>=', $filtros['fecha_desde'].' 00:00:00');
+            }
+            if (! empty($filtros['fecha_hasta'])) {
+                $query->where('fecha_viaje', '<=', $filtros['fecha_hasta'].' 23:59:59');
+            }
+            if (! empty($filtros['cliente_id'])) {
+                $query->where('cliente_id', (int) $filtros['cliente_id']);
+            }
+            if (! empty($filtros['conductor_id'])) {
+                $query->where('conductor_id', (int) $filtros['conductor_id']);
+            }
+            if (! empty($filtros['canal'])) {
+                $query->where('canal', $filtros['canal']);
             }
         }
 
@@ -140,7 +188,7 @@ class ViajeController extends Controller
         $viaje->load([
             'cliente.persona',
             'conductor.persona',
-            'vehiculo',
+            'vehiculo.marca',
             'tarifa',
             'pago',
             'mensajes' => fn ($query) => $query->latest()->limit(30),
