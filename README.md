@@ -40,12 +40,23 @@ php artisan key:generate
 ./vendor/bin/sail artisan db:seed # marcas, tarifa inicial, administrador y datos demo
 ```
 
-`compose.yaml` levanta la aplicación, MySQL, Redis, un **worker de colas** (`queue:work`) y el **scheduler** (`schedule:work`). Sin el worker no se asignan conductores ni se difunden eventos; sin el scheduler no se despachan reservas ni se vencen ofertas perdidas.
+`compose.yaml` levanta la aplicación, MySQL, Redis, un **worker de colas** (`queue:work`), el **scheduler** (`schedule:work`) y **Reverb** (WebSockets, puerto 8080). Sin el worker no se asignan conductores ni se difunden eventos; sin el scheduler no se despachan reservas ni se vencen ofertas perdidas.
 
-El servidor de WebSockets se inicia con:
+Desde el 2026-11-21 (BK-17) Reverb es un servicio más y arranca solo: **no** hay que lanzar `reverb:start` a mano (habría dos Reverb). Detalles del entorno de desarrollo:
+
+- `laravel.test`, `queue` y `scheduler` publican los eventos en `http://reverb:8080` (`REVERB_HOST: reverb` por servicio, igual que en producción). El `.env` conserva `REVERB_HOST="localhost"` porque también alimenta `VITE_REVERB_HOST` (clientes web).
+- Las apps se conectan a `ws://<IP de la PC>:8080` (`10.0.2.2:8080` desde el emulador de Android).
+- El servidor HTTP corre 8 procesos `php -S` (`PHP_CLI_SERVER_WORKERS`, por defecto 8) con `--no-reload`: **después de editar el `.env`, reiniciar** (`docker compose restart laravel.test queue scheduler reverb`).
+- OPcache revalida los `.php` cada 60 s (`PHP_OPCACHE_REVALIDATE_FREQ`, ver `deploy/docker/sail/99-rlh-desarrollo.ini`): un cambio de código puede tardar hasta un minuto en verse por HTTP. Para verlo al instante: `PHP_OPCACHE_REVALIDATE_FREQ=0` al levantar Sail.
+- `queue`, `scheduler` y `reverb` corren con el usuario `sail`, como la web (antes el worker corría como root y la web no podía leer los PDF de comprobantes).
+- MySQL (3306) y Redis (6379) solo escuchan en `127.0.0.1`.
+- **Rendimiento en Windows:** con el repo en `C:\...` Docker lo monta por 9p y cada acceso a disco es lento (sin los ajustes de arriba, `/up` tardaba 6–13 s). Para el mejor rendimiento, clonar el repo dentro del sistema de archivos de WSL2 (`\\wsl$\...`) y levantar Sail desde ahí.
+
+Comprobación rápida:
 
 ```bash
-./vendor/bin/sail artisan reverb:start --host=0.0.0.0 --port=8080
+curl -s http://localhost:8080/up        # Reverb
+docker compose exec queue curl -s -o /dev/null -w "%{http_code}\n" http://reverb:8080/up   # 200
 ```
 
 ### Instalación nativa (XAMPP, Laragon, Herd)
