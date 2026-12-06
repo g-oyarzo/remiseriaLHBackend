@@ -9,6 +9,7 @@ use App\Services\Asignacion\AsignadorConductores;
 use App\Services\Asignacion\ResultadoBusqueda;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
+use Illuminate\Support\Facades\Cache;
 
 /**
  * Job de asignación automática de conductor (CU 03).
@@ -36,8 +37,25 @@ class AsignarConductorJob implements ShouldQueue
         $this->afterCommit();
     }
 
+    /**
+     * Clave de caché que indica que la cadena de reintentos de este viaje está viva.
+     * viajes:supervisar-despacho no reactiva los viajes marcados: antes
+     * abría una cadena nueva por minuto mientras la original seguía
+     * reintentando (hasta ~10 cadenas paralelas por viaje sin conductores).
+     */
+    public static function claveBusquedaEnCurso(int $viajeId): string
+    {
+        return 'asignacion:busqueda-en-curso:'.$viajeId;
+    }
+
     public function handle(AsignadorConductores $asignador): void
     {
+        Cache::put(
+            self::claveBusquedaEnCurso($this->viajeId),
+            true,
+            now()->addSeconds(2 * max(30, (int) config('remiseria.asignacion.reintento_sin_candidatos_segundos'))),
+        );
+
         if ($asignador->buscarYOfrecer($this->viajeId, $this->reintentoSinCandidatos) !== ResultadoBusqueda::SinCandidatos) {
             return;
         }
