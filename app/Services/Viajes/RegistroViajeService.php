@@ -8,6 +8,7 @@ use App\Enums\EstadoViaje;
 use App\Enums\TipoViaje;
 use App\Events\ViajeListoParaDespacho;
 use App\Jobs\DespacharReservaJob;
+use App\Models\Cliente;
 use App\Models\Viaje;
 use App\Services\Cotizacion\CotizacionesEmitidas;
 use App\Services\Cotizacion\CotizacionNoDisponible;
@@ -37,11 +38,17 @@ final class RegistroViajeService
      * @throws CotizacionNoDisponible
      * @throws CotizacionDesactualizada
      * @throws CotizacionNoUtilizable
+     * @throws ViajeActivoExistente
      */
     public function registrar(DatosSolicitud $datos): Viaje
     {
         $esReserva = $datos->fechaReserva !== null;
         $cotizacion = null;
+
+        // Control previo (sin bloqueo) para no gastar cuota del servicio de
+        // mapas en una solicitud que se va a rechazar; el control definitivo
+        // se repite dentro de la transacción.
+        $this->rechazarSiTieneViajeActivo($datos, $esReserva);
 
         // Sin cotización emitida se cotiza en el momento (fuera de la
         // transacción, por la llamada al servicio de mapas).
@@ -57,6 +64,10 @@ final class RegistroViajeService
         }
 
         $viaje = DB::transaction(function () use ($datos, $cotizacion, $esReserva): Viaje {
+            // Revisión 2026-12-04: dos solicitudes simultáneas del mismo
+            // pasajero se serializan con el bloqueo de su fila de cliente.
+            $this->rechazarSiTieneViajeActivo($datos, $esReserva, bloquear: true);
+
             $atributosCotizacion = $cotizacion?->atributosViaje()
                 ?? $this->cotizaciones->consumir($datos->cotizacionId, (int) $datos->cuentaId, $datos->origen, $datos->destino, $esReserva);
 
@@ -97,5 +108,35 @@ final class RegistroViajeService
         });
 
         return $viaje->refresh();
+    }
+
+    /**
+     * Revisión 2026-12-04 (pruebas de la app): el pasajero no puede pedir un
+     * viaje inmediato desde la app si ya tiene uno solicitado, aceptado o en
+     * curso. Antes solo lo impedía la interfaz de la app. No aplica a las
+     * reservas ni a la carga telefónica del administrador (la central puede
+     * pedir dos autos para el mismo cliente).
+     *
+     * @throws ViajeActivoExistente
+     */
+    private function rechazarSiTieneViajeActivo(DatosSolicitud $datos, bool $esReserva, bool $bloquear = false): void
+    {
+        if ($esReserva || $datos->canal !== 'app') {
+            return;
+        }
+
+        if ($bloquear) {
+            Cliente::query()->lockForUpdate()->find($datos->clienteId);
+        }
+
+        $activo = Viaje::query()
+            ->where('cliente_id', $datos->clienteId)
+            ->whereIn('estado', [EstadoViaje::Solicitado, EstadoViaje::Aceptado, EstadoViaje::EnCurso])
+            ->orderByDesc('id')
+            ->value('id');
+
+        if ($activo !== null) {
+            throw new ViajeActivoExistente((int) $activo);
+        }
     }
 }

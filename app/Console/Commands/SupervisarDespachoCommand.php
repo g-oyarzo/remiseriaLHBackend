@@ -11,6 +11,7 @@ use App\Models\Viaje;
 use App\Services\Asignacion\AsignadorConductores;
 use Illuminate\Console\Command;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\Cache;
 
 /**
  * Red de seguridad del despacho, corrida cada minuto por el scheduler:
@@ -55,6 +56,8 @@ class SupervisarDespachoCommand extends Command
             ->whereDoesntHave('asignaciones', fn (Builder $q) => $q->where('updated_at', '>', $umbral))
             ->limit(200)
             ->pluck('id')
+            // Revisión 2026-12-04: no duplicar una cadena de reintentos viva.
+            ->reject(fn (int $id): bool => Cache::has(AsignarConductorJob::claveBusquedaEnCurso($id)))
             ->each(fn (int $id) => AsignarConductorJob::dispatch($id))
             ->count();
 
