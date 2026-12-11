@@ -18,12 +18,21 @@ map $http_upgrade $connection_upgrade {
 # Sin keepalive hacia PHP-FPM: FPM no multiplexa conexiones, y una conexión
 # persistente deja a un proceso del pool atado a NGINX aunque esté ocioso.
 # En la prueba de carga eso agotó el pool (504 en broadcasting/auth).
+#
+# "resolve" + resolver: NGINX vuelve a resolver app y reverb con el DNS
+# interno de Docker. Sin esto guarda la IP del arranque y, cuando un
+# despliegue recrea app o reverb (imagen nueva, IP nueva) sin recrear
+# NGINX, la API y los WebSockets responden 502.
+resolver 127.0.0.11 valid=10s ipv6=off;
+
 upstream php_fpm {
-    server app:9000;
+    zone php_fpm 64k;
+    server app:9000 resolve;
 }
 
 upstream reverb {
-    server reverb:8080;
+    zone reverb 64k;
+    server reverb:8080 resolve;
 }
 
 # Salud de NGINX para el healthcheck del contenedor: solo escucha en el

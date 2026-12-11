@@ -31,6 +31,7 @@ Thumbs.db
 # Entornos y artefactos de despliegue (deploy/)
 .env.staging
 .env.carga
+.env.demo
 /deploy/certbot/conf
 /deploy/certbot/www
 /deploy/backup/*.local

@@ -259,4 +259,19 @@ return [
         'restablecer_vigencia_minutos' => (int) env('RESTABLECER_VIGENCIA_MINUTOS', 30),
     ],
 
+    /*
+    |--------------------------------------------------------------------------
+    | Demo pública
+    |--------------------------------------------------------------------------
+    |
+    | DemoSeguroSeeder solo crea cuentas de demostración si esta opción está
+    | activa (DEMO_DATOS_PERMITIDOS=true, en deploy/env/demo.env.example).
+    | En producción no se define y el seeder no hace nada.
+    |
+    */
+
+    'demo' => [
+        'datos_permitidos' => (bool) env('DEMO_DATOS_PERMITIDOS', false),
+    ],
+
 ];

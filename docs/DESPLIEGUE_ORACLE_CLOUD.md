@@ -2,6 +2,8 @@
 
 Guía paso a paso para el **primer despliegue gratuito**. Supone una cuenta de OCI ya creada. Este repo **no** crea cuentas, recursos ni despliegues: todo lo que figura acá lo ejecuta una persona del equipo.
 
+> Para una **demo pública sin dominio propio** (subdominio gratuito de DuckDNS, scripts que automatizan estos pasos y datos de demostración seguros), seguir [DEPLOY_DEMO_GRATIS.md](DEPLOY_DEMO_GRATIS.md).
+
 > Antes de empezar, leer [ARQUITECTURA_Y_COSTOS.md](ARQUITECTURA_Y_COSTOS.md): cupos Always Free, riesgo de recuperación de instancias ociosas y por qué no se instala OSRM.
 
 ## 0. Requisitos
@@ -190,7 +192,7 @@ Rollback: `git checkout <tag anterior>`, `build` y `up -d`. Si la versión nueva
 
 - [ ] `APP_DEBUG=false`, `APP_KEY` propio y secretos generados (sección 4).
 - [ ] Solo 22 (restringido), 80 y 443 abiertos; `docker ps` muestra puertos publicados únicamente en NGINX.
-- [ ] HTTPS válido y renovación probada (`docker compose ... run --rm certbot renew --dry-run`).
+- [ ] HTTPS válido y renovación probada (`docker compose ... --profile tls run --rm --entrypoint certbot certbot renew --dry-run`; sin `--entrypoint` el comando se queda en el bucle de renovación).
 - [ ] Backup diario programado, copia remota verificada y **restauración probada**.
 - [ ] `mapas:estado --probar` correcto; zonas de contingencia cargadas.
 - [ ] Mercado Pago validado en sandbox (o deshabilitado, con el token vacío).
