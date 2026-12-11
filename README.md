@@ -32,8 +32,8 @@ API REST en Laravel para el sistema de gestión de Remisería LH: solicitudes y 
 ## Instalación local con Docker (recomendado)
 
 ```bash
+cp .env.example .env              # antes de composer install: sus scripts leen la configuración
 composer install                  # o con un contenedor de PHP si no lo tenés local
-cp .env.example .env
 php artisan key:generate
 ./vendor/bin/sail up -d           # en Windows sin WSL: docker compose up -d
 ./vendor/bin/sail artisan migrate

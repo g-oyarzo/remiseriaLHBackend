@@ -91,7 +91,8 @@ class AppServiceProvider extends ServiceProvider
 
     /**
      * BACK-019 (2026-12-01): en producción, avisa (sin impedir el arranque)
-     * si CORS quedó abierto a cualquier origen o el push no envía nada.
+     * si CORS quedó abierto a cualquier origen, el push no envía nada o no
+     * hay difusión en tiempo real.
      */
     private function advertirConfiguracionInsegura(): void
     {
@@ -107,6 +108,13 @@ class AppServiceProvider extends ServiceProvider
         if (config('services.push.driver') === 'null') {
             Log::warning('PUSH_DRIVER=null en producción: los conductores no reciben ofertas con la app en segundo plano.');
         }
+
+        // Sin BROADCAST_CONNECTION el valor por defecto es "null" (para que
+        // composer install funcione antes de crear el .env), y en producción
+        // eso apaga el tiempo real: ofertas, estados y ubicación en vivo.
+        if (config('broadcasting.default') === 'null') {
+            Log::critical('BROADCAST_CONNECTION no está definido en producción: no se difunden eventos en tiempo real.');
+        }
     }
 
     /**
@@ -119,6 +127,22 @@ class AppServiceProvider extends ServiceProvider
     {
         foreach (array_keys(config('remiseria.rate_limits')) as $nombre) {
             RateLimiter::for($nombre, fn (Request $request): Limit => Limit::perMinute((int) config("remiseria.rate_limits.{$nombre}"))
+                ->by(($request->user()?->getAuthIdentifier() ?? $request->ip()).'|'.$nombre));
+        }
+
+        // Rutas de cuenta con ventanas propias: [intentos, minutos]. Cada una
+        // necesita un limitador con nombre; escritos como número
+        // (throttle:6,1) compartían un único contador por IP o por usuario,
+        // y pedir recuperación de contraseña bloqueaba el login.
+        $limitesDeCuenta = [
+            'autenticacion' => [6, 1],     // login y registro, por IP
+            'recuperacion' => [10, 60],    // olvidé / restablecer contraseña, por IP
+            'baja-cuenta' => [6, 1],       // DELETE /auth/me, por usuario
+            'dispositivos' => [10, 60],    // registro del token push, por usuario
+        ];
+
+        foreach ($limitesDeCuenta as $nombre => [$intentos, $minutos]) {
+            RateLimiter::for($nombre, fn (Request $request): Limit => Limit::perMinutes($minutos, $intentos)
                 ->by(($request->user()?->getAuthIdentifier() ?? $request->ip()).'|'.$nombre));
         }
     }
