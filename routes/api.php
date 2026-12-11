@@ -33,14 +33,14 @@ use Illuminate\Support\Facades\Route;
 */
 
 // Rutas Públicas
-Route::middleware('throttle:6,1')->group(function () {
+Route::middleware('throttle:autenticacion')->group(function () {
     Route::post('/auth/login', [AuthController::class, 'login']);
     Route::post('/auth/register', [AuthController::class, 'register']);
 });
 
 // BK-01 / BACK-002 (2026-12-01): recuperación de contraseña con código.
 // Límite por IP en la ruta + límite por email dentro del controlador.
-Route::middleware('throttle:10,60')->group(function () {
+Route::middleware('throttle:recuperacion')->group(function () {
     Route::post('/auth/password/olvide', [CuentaPropiaController::class, 'olvide']);
     Route::post('/auth/password/restablecer', [CuentaPropiaController::class, 'restablecer']);
 });
@@ -59,10 +59,10 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::put('/auth/password', [CuentaPropiaController::class, 'cambiarPassword']);
     Route::patch('/auth/me', [CuentaPropiaController::class, 'actualizarDatos']);
     // Revisión 2026-12-04: baja de la propia cuenta (requisito de Google Play).
-    Route::delete('/auth/me', [CuentaPropiaController::class, 'eliminarCuenta'])->middleware('throttle:6,1');
+    Route::delete('/auth/me', [CuentaPropiaController::class, 'eliminarCuenta'])->middleware('throttle:baja-cuenta');
 
     // BK-09 / BACK-001 (2026-12-01): tokens de notificaciones push.
-    Route::post('/dispositivos', [DispositivoController::class, 'store'])->middleware('throttle:10,60');
+    Route::post('/dispositivos', [DispositivoController::class, 'store'])->middleware('throttle:dispositivos');
     Route::delete('/dispositivos', [DispositivoController::class, 'destroy']);
 
     Route::get('/marcas', [MarcaController::class, 'index']);

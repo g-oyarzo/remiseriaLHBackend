@@ -164,7 +164,7 @@ Producción: `REVERB_ALLOWED_ORIGINS` debe incluir el host del `Origin` fijo de 
 
 | Método y ruta | Quién | Cuerpo / parámetros | Respuesta |
 |---|---|---|---|
-| `POST /auth/password/olvide` | público (`throttle:10,60` por IP + 3/h por email) | `{email}` | **202** siempre con el mismo mensaje (no revela si el email existe). Si existe, envía por mail un código de 6 dígitos (vence en `RESTABLECER_VIGENCIA_MINUTOS`, 30) |
+| `POST /auth/password/olvide` | público (`throttle:recuperacion`: 10/h por IP + 3/h por email) | `{email}` | **202** siempre con el mismo mensaje (no revela si el email existe). Si existe, envía por mail un código de 6 dígitos (vence en `RESTABLECER_VIGENCIA_MINUTOS`, 30) |
 | `POST /auth/password/restablecer` | público | `{email, codigo, password, password_confirmation}` | 200; **422** genérico en `codigo` si es inválido, vencido o ya usado (5 intentos fallidos lo invalidan). Revoca todas las sesiones y los dispositivos push |
 | `PUT /auth/password` | autenticado | `{password_actual, password, password_confirmation}` | 200 `{data:{token, token_type}}`: **guardar el token nuevo** (el anterior queda revocado). 422 si la actual es incorrecta; 429 tras 5 fallos en 15 min |
 | `PATCH /auth/me` | autenticado | `{telefono?, email?, password_actual (obligatoria si cambia el email)}` | 200 `{data:{cuenta:<igual que /auth/me>, token?}}`. Si cambió el email trae `token` (las sesiones se revocan). Se ignoran `rol`, `dni`, `nombre` |

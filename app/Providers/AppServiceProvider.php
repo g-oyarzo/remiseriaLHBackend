@@ -121,5 +121,21 @@ class AppServiceProvider extends ServiceProvider
             RateLimiter::for($nombre, fn (Request $request): Limit => Limit::perMinute((int) config("remiseria.rate_limits.{$nombre}"))
                 ->by(($request->user()?->getAuthIdentifier() ?? $request->ip()).'|'.$nombre));
         }
+
+        // Rutas de cuenta con ventanas propias: [intentos, minutos]. Cada una
+        // necesita un limitador con nombre; escritos como número
+        // (throttle:6,1) compartían un único contador por IP o por usuario,
+        // y pedir recuperación de contraseña bloqueaba el login.
+        $limitesDeCuenta = [
+            'autenticacion' => [6, 1],     // login y registro, por IP
+            'recuperacion' => [10, 60],    // olvidé / restablecer contraseña, por IP
+            'baja-cuenta' => [6, 1],       // DELETE /auth/me, por usuario
+            'dispositivos' => [10, 60],    // registro del token push, por usuario
+        ];
+
+        foreach ($limitesDeCuenta as $nombre => [$intentos, $minutos]) {
+            RateLimiter::for($nombre, fn (Request $request): Limit => Limit::perMinutes($minutos, $intentos)
+                ->by(($request->user()?->getAuthIdentifier() ?? $request->ip()).'|'.$nombre));
+        }
     }
 }
