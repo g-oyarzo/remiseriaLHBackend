@@ -91,7 +91,8 @@ class AppServiceProvider extends ServiceProvider
 
     /**
      * BACK-019 (2026-12-01): en producción, avisa (sin impedir el arranque)
-     * si CORS quedó abierto a cualquier origen o el push no envía nada.
+     * si CORS quedó abierto a cualquier origen, el push no envía nada o no
+     * hay difusión en tiempo real.
      */
     private function advertirConfiguracionInsegura(): void
     {
@@ -106,6 +107,13 @@ class AppServiceProvider extends ServiceProvider
 
         if (config('services.push.driver') === 'null') {
             Log::warning('PUSH_DRIVER=null en producción: los conductores no reciben ofertas con la app en segundo plano.');
+        }
+
+        // Sin BROADCAST_CONNECTION el valor por defecto es "null" (para que
+        // composer install funcione antes de crear el .env), y en producción
+        // eso apaga el tiempo real: ofertas, estados y ubicación en vivo.
+        if (config('broadcasting.default') === 'null') {
+            Log::critical('BROADCAST_CONNECTION no está definido en producción: no se difunden eventos en tiempo real.');
         }
     }
 
