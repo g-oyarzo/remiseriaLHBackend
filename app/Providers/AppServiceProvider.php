@@ -11,6 +11,10 @@ use App\Services\Mapas\OpenRouteServiceProveedorDistancia;
 use App\Services\Mapas\OsrmProveedorDistancia;
 use App\Services\Mapas\ProveedorDistancia;
 use App\Services\Mapas\SinProveedorDistancia;
+use App\Services\Push\ExpoPushProveedor;
+use App\Services\Push\LogPushProveedor;
+use App\Services\Push\NullPushProveedor;
+use App\Services\Push\ProveedorPush;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
@@ -25,6 +29,17 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
+        // BK-09 / BACK-001: proveedor de push según PUSH_DRIVER.
+        $this->app->bind(ProveedorPush::class, fn (): ProveedorPush => match (config('services.push.driver')) {
+            'expo' => new ExpoPushProveedor(
+                (string) config('services.push.expo.url'),
+                config('services.push.expo.access_token'),
+                (float) config('services.push.expo.timeout_segundos', 5),
+            ),
+            'log' => new LogPushProveedor,
+            default => new NullPushProveedor,
+        });
+
         $this->app->bind(ProveedorClima::class, fn (): ProveedorClima => config('services.clima.driver') === 'openmeteo'
             ? new OpenMeteoProveedorClima(config('services.clima.openmeteo.url'), config('services.clima.openmeteo.api_key'))
             : new SinProveedorClima);
@@ -67,9 +82,30 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         $this->configurarLimitesDeFrecuencia();
+        $this->advertirConfiguracionInsegura();
 
         if (filled($conexion = config('remiseria.difusion.conexion_cola'))) {
             Queue::route(DifusionEnTiempoReal::class, connection: $conexion);
+        }
+    }
+
+    /**
+     * BACK-019 (2026-12-01): en producción, avisa (sin impedir el arranque)
+     * si CORS quedó abierto a cualquier origen o el push no envía nada.
+     */
+    private function advertirConfiguracionInsegura(): void
+    {
+        if (! $this->app->isProduction() || $this->app->runningUnitTests()) {
+            return;
+        }
+
+        $origenes = (array) config('cors.allowed_origins');
+        if ($origenes === [] || in_array('*', $origenes, true)) {
+            Log::critical('CORS_ALLOWED_ORIGINS no está definido o permite cualquier origen en producción.');
+        }
+
+        if (config('services.push.driver') === 'null') {
+            Log::warning('PUSH_DRIVER=null en producción: los conductores no reciben ofertas con la app en segundo plano.');
         }
     }
 

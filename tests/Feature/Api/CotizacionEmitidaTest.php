@@ -122,6 +122,9 @@ class CotizacionEmitidaTest extends TestCase
         $id = $this->cotizar();
 
         $this->solicitar($id)->assertCreated();
+        // Revisión 2026-12-04: con el primer viaje activo el pedido se rechaza
+        // antes por "viaje activo"; se cancela para probar la cotización.
+        Viaje::query()->update(['estado' => 'cancelado']);
         $this->solicitar($id)->assertStatus(409)->assertJsonValidationErrors('cotizacion_id');
 
         $this->assertSame(1, Viaje::query()->count());

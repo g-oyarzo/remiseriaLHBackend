@@ -42,13 +42,13 @@
 
 1. `APP_ENV=production`, `APP_DEBUG=false`, `APP_KEY` propio, `APP_URL` con HTTPS (TLS terminado en NGINX).
 2. `php artisan migrate --force` **antes** de servir tráfico con la nueva versión. La migración `2026_10_27_000010` corrige las coordenadas guardadas con los ejes invertidos: si se escribieran filas con el código nuevo antes de migrar, quedarían invertidas.
-3. Credenciales propias de Reverb (`REVERB_APP_KEY/SECRET`), `REVERB_ALLOWED_ORIGINS` y `CORS_ALLOWED_ORIGINS` con los dominios reales, y `SANCTUM_STATEFUL_DOMAINS` acorde.
+3. Credenciales propias de Reverb (`REVERB_APP_KEY/SECRET`), `REVERB_ALLOWED_ORIGINS` (panel **y** el host del `Origin` fijo de las apps móviles, sin `*`) y `CORS_ALLOWED_ORIGINS` con los dominios reales, y `SANCTUM_STATEFUL_DOMAINS` acorde.
 4. Redis disponible (`UBICACION_CACHE_STORE=redis`); se recomienda `QUEUE_CONNECTION=redis` por el volumen de pings.
 5. Procesos supervisados (systemd o supervisord): `queue:work --tries=3 --backoff=5` (uno o más), `schedule:work` (o cron `* * * * * php artisan schedule:run`) y `reverb:start`.
 6. Servicio de mapas: `MAPAS_DRIVER=ors` con `ORS_API_KEY` (gratuito) y `MAPAS_CACHE_STORE=redis`. Google Routes solo con autorización, clave restringida (por API y por IP), cuotas en la consola y `MAPAS_GOOGLE_CUOTA_POR_MES` por debajo del cupo gratuito. OSRM propio, en otra máquina. El servidor público de OSRM no es apto para producción.
 7. Cargar las zonas tarifarias de contingencia y verificar la tarifa vigente.
 8. `php artisan config:cache`, `route:cache` y `event:cache`: los ejecuta el `entrypoint` de la imagen (`deploy/docker/php/entrypoint.sh`).
-9. Contraseña del administrador inicial vía `ADMIN_PASSWORD`, y cambiarla después del primer acceso.
+9. Contraseña del administrador inicial vía `ADMIN_PASSWORD`, y cambiarla después del primer acceso. En producción correr **solo** `db:seed --class=AdminSeeder` (y `MarcaSeeder`/`TarifaSeeder` si hacen falta): `DemoDataSeeder` crea cuentas con contraseña conocida y desde el 2026-11-21 se niega a correr con `APP_ENV=production` (SEC-17).
 10. Backups automáticos y cifrados de MySQL **y de `storage/app/private/comprobantes`** fuera del servidor (`deploy/backup/`), con prueba de restauración mensual.
 11. Monitoreo de `failed_jobs`, de los logs `Falla del servicio de mapas` y `Store de ubicaciones no disponible`, de los logs `critical` de Mercado Pago y de comprobantes, y de las búsquedas agotadas.
 12. Mercado Pago: credenciales productivas (`MERCADOPAGO_ACCESS_TOKEN`), clave secreta de Webhooks (`MERCADOPAGO_WEBHOOK_SECRET`), `MERCADOPAGO_NOTIFICATION_URL` con HTTPS público y `MERCADOPAGO_SANDBOX=false`. En el panel de Mercado Pago, configurar Webhooks con el evento "Pagos" apuntando a la misma URL.
@@ -100,3 +100,16 @@ Controles agregados (los identificadores SEC-xx se citan en los commits y en los
 - Cabeceras CSP (`form-action`, `base-uri`), `Permissions-Policy`, COOP y CORP.
 
 Variables nuevas: `TRUSTED_HOSTS`, `API_DOCS_PUBLICA`, `REVERB_ACCEPT_CLIENT_EVENTS_FROM` (default `none`), `LOGIN_INTENTOS_POR_CUENTA`, `LOGIN_BLOQUEO_SEGUNDOS` y `VINCULAR_TARJETAS_POR_HORA`.
+
+## Revisión de seguridad del 2026-11-21
+
+Re-verificación sobre el código de `0b8bd85` más los cambios de BK-17. Tests en `tests/Feature/Seguridad/ContrasenasYAccesoTest.php` y `tests/Feature/Flujos/CicloDelChoferTest.php`.
+
+- **Contraseñas:** bcrypt cost 12 (`BCRYPT_ROUNDS`, valor por defecto del framework; no hay `config/hashing.php`). Todas las escrituras pasan por el cast `hashed` de `Cuenta` (registro, alta y modificación de conductor, factories, `carga:preparar`); `AdminSeeder` usa `Hash::make` y el cast no vuelve a hashear. No hay escrituras crudas en `cuentas`. `password` está en `$hidden` y no aparece en ninguna respuesta.
+- **SEC-17 (media):** `DemoDataSeeder` no corre en producción.
+- **SEC-18 (baja):** en el login, `! $cuenta || ! Hash::check(...)` cortocircuitaba: con un email inexistente nunca se verificaba el hash señuelo, y la paridad de tiempos dependía de que el `Hash::make()` del señuelo (recalculado en cada pedido porque era una variable `static`) costara lo mismo que un `Hash::check()`. Ahora `Hash::check()` se ejecuta siempre y el señuelo queda en la caché: exactamente un bcrypt en ambos casos (test que cuenta las llamadas y medición en vivo).
+- **SEC-20 (baja):** `GET /viajes?estado[]=…` (y `tipo[]`, y `GET /admin/vehiculos?estado[]=…`) respondía 500 por un `TypeError` en `tryFrom()`. Un filtro que no es texto ahora se ignora, igual que un valor desconocido.
+- **SEC-19 (baja, solo desarrollo):** `compose.yaml` publicaba MySQL y Redis (sin contraseña) en todas las interfaces; ahora solo en `127.0.0.1`.
+- Sin hallazgos nuevos en: autorización por rol y por viaje (IDOR), asignación masiva del rol, manipulación de precio y estado, SQL crudo (todo con *bindings*, salvo el WKT numérico de `PointCast`), canales de Reverb, webhook de Mercado Pago, secretos en el historial (gitleaks: solo *fixtures* de tests) y dependencias de runtime (`composer audit` y `npm audit --omit=dev` sin avisos).
+- Dependencias de desarrollo (`npm audit` completo): avisos en `vite`, `concurrently`/`shell-quote` y `source-map-js`, que solo se usan para compilar assets. Actualizar con autorización.
+

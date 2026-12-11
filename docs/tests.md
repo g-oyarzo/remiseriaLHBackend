@@ -56,12 +56,15 @@ Medición del 2026-11-04 (363 tests): **`app/Services` 96,39 %** de líneas; `ap
 
 ## Suites
 
+Última corrida completa: **2026-11-21, 454 tests, 1.855 aserciones, todos en verde** (MySQL 8.4, `rlh-test-mysql`).
+
 | Carpeta | Qué cubre |
 |---|---|
 | `tests/Unit` | Dinero en centavos, generador PDF, generador XLSX. |
 | `tests/Feature/Auth` | Login, registro (anti-enumeración), roles. |
-| `tests/Feature/Seguridad` | Exposición de datos personales, permisos del chat, revocación de acceso, límites de frecuencia y paginación. |
-| `tests/Feature/Api` | Tarifas, cotización y cotizaciones emitidas (precio cerrado), solicitudes y reservas, registro telefónico, estados, finalización con geocerca, pagos, Mercado Pago (con `Http::fake`: firma, verificación contra la API, idempotencia, anomalías, reintegros, conciliación), comprobantes y su registro, reportes, conductores y vehículos. |
+| `tests/Feature/Seguridad` | Exposición de datos personales, permisos del chat, revocación de acceso, límites de frecuencia y paginación. `ContrasenasYAccesoTest` (2026-11-21): hash bcrypt en registro, alta y modificación de conductor y `AdminSeeder` (sin doble hash), login, ausencia del hash en las respuestas, señuelo del login (SEC-18), datos demo bloqueados en producción (SEC-17), rol forzado en el registro, precio y estado no manipulables, IDOR (calificar, iniciar, cobrar, pagar y marcar leídos en viajes ajenos) y WKT del SQL crudo. |
+| `tests/Feature/Flujos` | `CicloDelChoferTest`: el ciclo completo de la app (cotizar → solicitar → `asignacion.ofrecida` → aceptar → chat → ubicación → iniciar → finalizar con geocerca → cobro en efectivo → comprobante → calificar), con canal, nombre y claves de cada payload de tiempo real; y la regla de no volver a ofrecer un viaje al chofer que dejó vencer la oferta. |
+| `tests/Feature/Api` | Contrato aditivo para la app móvil (`ContratoAppMovilTest`: `vehiculo.marca` sin N+1), tarifas, cotización y cotizaciones emitidas (precio cerrado), solicitudes y reservas, registro telefónico, estados, finalización con geocerca, pagos, Mercado Pago (con `Http::fake`: firma, verificación contra la API, idempotencia, anomalías, reintegros, conciliación), comprobantes y su registro, reportes, conductores y vehículos. |
 | `tests/Feature/Cotizacion` | Fórmula, redondeo, contingencia por zonas, recargo dinámico por demanda y lluvia, proveedores OSRM, Google y openrouteservice (respuestas válidas, errores, timeouts, reintentos, caché), cuota local, circuit breaker con recuperación y rechazo de trayectos sin recorrido por calles. |
 | `tests/Feature/Asignacion` | Selección de candidatos, ofertas, aceptar, rechazar, vencimiento, agotamiento y restricciones de la base. |
 | `tests/Feature/Geolocalizacion` | Pings, Redis con respaldo en MySQL, saltos imposibles, seguimiento del recorrido. |

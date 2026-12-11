@@ -142,3 +142,63 @@ Ante una reconexión del WebSocket, resincronizar el estado con `GET /viajes/{id
 | Request a la API sin token y sin `Accept: application/json` | 500 | 401 JSON | Enviar siempre `Accept: application/json`. |
 | Eventos `client-*` por WebSocket | Aceptados | Rechazados (error 4301) | No usar *whisper*. |
 | `/api/documentation` en producción | Pública | 404 (`API_DOCS_PUBLICA=false`) | Usar la documentación de staging o local. |
+
+## 2026-11-21: BK-17, cambios aditivos y auditoría (sin rupturas)
+
+Ninguna ruta, método, código de estado, campo existente, nombre de evento, canal ni payload de tiempo real cambió. Solo se **agregan** dos campos:
+
+| Dónde | Campo nuevo | Valor | Para qué |
+|---|---|---|---|
+| `POST /viajes/cotizar` → `data` | `proveedor_mapas` (BK-03) | `"ors"`, `"google"`, `"osrm"` o `null` (contingencia: zona o estimación lineal) | Mostrar la atribución de openrouteservice solo cuando `proveedor_mapas === "ors"`. Ya estaba documentado arriba, pero el backend no lo devolvía. |
+| `vehiculo` dentro del viaje (`GET /viajes`, `GET /viajes/{id}` y las respuestas de aceptar, iniciar, finalizar, etc.) | `marca` (BK-13) | `{ "id": 1, "nombre": "Chevrolet" }` o `null`; `vehiculo` sigue siendo `null` si el viaje no tiene vehículo | Mostrar "Chevrolet Onix gris" en lugar de "Onix - gris". `marca_id` sigue presente. |
+
+Robustez: `GET /viajes?estado[]=…` (formato de arreglo) respondía 500; ahora se ignora igual que un estado desconocido y devuelve el listado sin filtrar. Para filtrar por varios estados hay una propuesta pendiente de aprobación (BK-07); mientras tanto, seguir usando un solo `estado` por consulta.
+
+Entorno de desarrollo (no afecta a producción): Reverb ahora arranca solo con `docker compose up -d` y los eventos llegan (BK-17). La app sigue conectándose a `<PC>:8080`. Desde la red local ya no se publican MySQL (3306) ni Redis (6379): si alguna herramienta los usaba desde otra máquina, usar `docker exec`.
+
+Producción: `REVERB_ALLOWED_ORIGINS` debe incluir el host del `Origin` fijo de las apps (`EXPO_PUBLIC_REVERB_ORIGIN`), además del panel (BK-10; plantillas actualizadas en `deploy/env/`).
+
+## 2026-12-01 (sesión 2): cambios aditivos (sin rupturas)
+
+**Endpoints nuevos**
+
+| Método y ruta | Quién | Cuerpo / parámetros | Respuesta |
+|---|---|---|---|
+| `POST /auth/password/olvide` | público (`throttle:10,60` por IP + 3/h por email) | `{email}` | **202** siempre con el mismo mensaje (no revela si el email existe). Si existe, envía por mail un código de 6 dígitos (vence en `RESTABLECER_VIGENCIA_MINUTOS`, 30) |
+| `POST /auth/password/restablecer` | público | `{email, codigo, password, password_confirmation}` | 200; **422** genérico en `codigo` si es inválido, vencido o ya usado (5 intentos fallidos lo invalidan). Revoca todas las sesiones y los dispositivos push |
+| `PUT /auth/password` | autenticado | `{password_actual, password, password_confirmation}` | 200 `{data:{token, token_type}}`: **guardar el token nuevo** (el anterior queda revocado). 422 si la actual es incorrecta; 429 tras 5 fallos en 15 min |
+| `PATCH /auth/me` | autenticado | `{telefono?, email?, password_actual (obligatoria si cambia el email)}` | 200 `{data:{cuenta:<igual que /auth/me>, token?}}`. Si cambió el email trae `token` (las sesiones se revocan). Se ignoran `rol`, `dni`, `nombre` |
+| `POST /dispositivos` | autenticado (10/h) | `{token: "ExponentPushToken[...]", plataforma: "android"\|"ios"}` | 201 nuevo / 200 ya registrado. Si el token era de otra cuenta, pasa a la actual |
+| `DELETE /dispositivos` | autenticado | `{token}` | 200 siempre (solo borra si es propio) |
+| `GET /conductor/resumen?desde=Y-m-d&hasta=Y-m-d` | conductor | por defecto hoy; máx. 366 días | `{data:{desde, hasta, viajes_finalizados, monto_cobrado:"0.00", por_metodo_pago:{efectivo,tarjetaDebito,tarjetaCredito,qr}, calificacion_promedio}}`. Es lo cobrado al pasajero (pagos confirmados), no la ganancia neta |
+| `POST /admin/clientes` | admin | `{dni (7-8 dígitos), nombre, apellido, telefono?}` | 201 cliente sin cuenta (no crea credenciales) |
+| `PUT /admin/clientes/{id}` | admin | igual que el alta | 200 |
+
+**Cambios en endpoints existentes (aditivos)**
+
+- `GET /viajes`: `estado` acepta un arreglo (`estado[]=aceptado&estado[]=en_curso`, BK-07). Solo para administradores: `fecha_desde`, `fecha_hasta` (Y-m-d sobre `fecha_viaje`), `cliente_id`, `conductor_id`, `canal` (`app`/`telefono`); para cliente y conductor se ignoran.
+- `GET /admin/clientes?q=texto`: búsqueda parcial por nombre, apellido, DNI o teléfono.
+- `POST /auth/login`: `data.cuenta` ahora trae el subtipo como `/auth/me` (`cliente` / `conductor` con `vehiculo.marca` / `administrador`), BK-08. Las claves anteriores no cambian.
+- `GET /auth/me`: `conductor.vehiculo.marca {id, nombre, …}` (BK-13 en el perfil).
+- `POST /auth/logout` y cualquier cambio de contraseña o email **borran los dispositivos push** de la cuenta: la app debe volver a registrar el token al iniciar sesión.
+- CORS: se exponen `Retry-After` y `Content-Disposition`.
+
+**Tiempo real**
+
+- `viaje.estado` ahora también se emite en `private-admin.despacho` (además de `viaje.{id}`).
+- Evento nuevo `viaje.creado` en `private-admin.despacho`: `{viaje_id, estado, tipo, canal}`.
+
+**Push (Expo)**: con `PUSH_DRIVER=expo` el backend envía:
+- al conductor, por cada oferta: `data = {tipo:"asignacion.ofrecida", asignacion_id, viaje_id, expira_en}` (sin direcciones), prioridad alta, canal Android `ofertas`, TTL = duración de la oferta;
+- al pasajero, cuando su viaje pasa a aceptado, en curso, finalizado o cancelado: `data = {tipo:"viaje.estado", viaje_id, estado}`, canal Android `viajes`.
+
+
+## 2026-12-04: arreglos detectados al probar la app (sin rupturas para la app actual)
+
+| Qué | Detalle | Acción en el frontend |
+|---|---|---|
+| `DELETE /auth/me` (nuevo) | Baja de la propia cuenta, **solo pasajeros** (requisito de Google Play). Body `{password_actual}`. 200 `{message}`: borra la cuenta, sus tokens, dispositivos de push y cotizaciones; desvincula las tarjetas (también en Mercado Pago); anonimiza la persona (DNI `BAJA-{id}`, "Usuario eliminado", sin teléfono). Viajes, pagos y comprobantes se conservan. 403 conductor/admin; 409 con `viaje_activo_id` si tiene un viaje o reserva activos; 422 contraseña faltante o incorrecta; 429 por intentos. | App: agregar "Eliminar mi cuenta" en el perfil del pasajero (con confirmación y contraseña) y cerrar la sesión local al recibir 200. |
+| `POST /cliente/viajes/solicitar` (y `POST /cliente/viajes` inmediato) | 409 `{message, viaje_activo_id}` si el pasajero ya tiene un viaje `solicitado`, `aceptado` o `en_curso`. No aplica a reservas ni a la carga telefónica del admin. | Ninguna obligatoria: la app ya muestra `message`. Opcional: abrir el viaje `viaje_activo_id`. |
+| Evento `busqueda.agotada` | Además de `admin.despacho`, ahora también en `private-viaje.{id}` (payload `{viaje_id, motivo}`). | App: al recibirlo, volver a pedir el viaje (hecho en `useViajeEnVivo`). |
+| Push "No encontramos conductor" | Al pasajero cuando se agota la búsqueda. `data` = `{tipo: "viaje.estado", viaje_id, estado: "solicitado", motivo: "busqueda_agotada"}` (mismo `tipo` que los avisos de estado, así la app actual lo abre). | Ninguna. |
+| Correo de recuperación | En español (lang/es.json) con saludo propio. Remitente y enlace salen de `MAIL_FROM_*` y `APP_URL`. | Ninguna. |

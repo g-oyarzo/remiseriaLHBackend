@@ -93,7 +93,22 @@ class ViajeResource extends JsonResource
 
                 return $datos;
             }),
-            'vehiculo' => $this->whenLoaded('vehiculo', fn () => $this->vehiculo?->toArray()),
+            // BK-13 (2026-11-21, aditivo): se agrega `marca {id, nombre}`. Los
+            // listados la precargan (vehiculo.marca); en un viaje suelto
+            // loadMissing hace a lo sumo una consulta.
+            'vehiculo' => $this->whenLoaded('vehiculo', function () {
+                $vehiculo = $this->vehiculo;
+
+                if ($vehiculo === null) {
+                    return null;
+                }
+
+                $marca = $vehiculo->loadMissing('marca')->marca;
+
+                return array_merge($vehiculo->toArray(), [
+                    'marca' => $marca !== null ? ['id' => $marca->id, 'nombre' => $marca->nombre] : null,
+                ]);
+            }),
             'tarifa' => $this->whenLoaded('tarifa', fn () => $this->tarifa?->toArray()),
             // SEC-03: el historial de auditoría y los datos internos del
             // pago son solo para administradores.
