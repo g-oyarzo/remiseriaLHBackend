@@ -22,12 +22,13 @@ API REST en Laravel para el sistema de gestión de Remisería LH: solicitudes y 
 | [docs/tests.md](docs/tests.md) | Cómo correr la suite y medir cobertura. |
 | [docs/ARQUITECTURA_Y_COSTOS.md](docs/ARQUITECTURA_Y_COSTOS.md) | Arquitectura gratuita inicial (Oracle Always Free), comparación de mapas (openrouteservice vs Google Routes), proyecciones de consumo, costos y camino de escalado. |
 | [docs/DESPLIEGUE_ORACLE_CLOUD.md](docs/DESPLIEGUE_ORACLE_CLOUD.md) | Despliegue paso a paso en una VM Ampere A1 (arm64) con `compose.prod.yaml`. |
+| [docs/DEPLOY_DEMO_GRATIS.md](docs/DEPLOY_DEMO_GRATIS.md) | Demo pública gratuita (Oracle Always Free + DuckDNS + Let's Encrypt) para mostrar al cliente, con los scripts de `deploy/demo/`. |
 | [deploy/backup/README.md](deploy/backup/README.md) | Backups cifrados de MySQL y comprobantes, restauración verificada. |
 | [deploy/carga/README.md](deploy/carga/README.md) | Pruebas de carga RNF01/RNF02 (k6) y resultados. |
 
 ## Producción
 
-`compose.prod.yaml` levanta NGINX, PHP-FPM, Reverb, worker, scheduler, MySQL y Redis, con imágenes compatibles con arm64. Plantillas de variables en `deploy/env/` (producción, staging y carga local). Guía: [docs/DESPLIEGUE_ORACLE_CLOUD.md](docs/DESPLIEGUE_ORACLE_CLOUD.md).
+`compose.prod.yaml` levanta NGINX, PHP-FPM, Reverb, worker, scheduler, MySQL y Redis, con imágenes compatibles con arm64. Plantillas de variables en `deploy/env/` (producción, staging, demo y carga local). Guía: [docs/DESPLIEGUE_ORACLE_CLOUD.md](docs/DESPLIEGUE_ORACLE_CLOUD.md).
 
 ## Instalación local con Docker (recomendado)
 

@@ -86,8 +86,11 @@ return [
                 // Corrección de auditoría (HALL-023): antes era ['*'] fijo,
                 // permitiendo que cualquier dominio abriera conexiones
                 // WebSocket. En producción, definir REVERB_ALLOWED_ORIGINS
-                // con una lista separada por comas (ej:
-                // "https://app.remiserialh.com,https://admin.remiserialh.com").
+                // con una lista de HOSTS separada por comas, sin esquema ni
+                // puerto (ej: "app.remiserialh.com,admin.remiserialh.com"):
+                // Reverb compara solo el host del encabezado Origin, así que
+                // "https://app.remiserialh.com" nunca coincidiría. Admite
+                // comodines ("*.remiserialh.com").
                 // Si no se define, se mantiene '*' para no romper entornos
                 // de desarrollo/demo.
                 'allowed_origins' => array_filter(array_map(
