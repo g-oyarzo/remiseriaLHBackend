@@ -16,6 +16,8 @@ bootstrap/cache/*.php
 graphify-out
 tests
 deploy/backup/*.local
+# Certificados TLS (root 0700): la clave privada no debe entrar en una imagen.
+deploy/certbot
 deploy/carga/resultados
 *.log
 .phpunit.result.cache
